@@ -363,7 +363,7 @@ export function DissectLanding() {
         </div>
         <section className="ds-figure" aria-labelledby="demo">
           <p className="ds-demo" id="demo">
-            Demo on a small Flask app
+            Interactive Demo
           </p>
           <div className="ds-stage" key={view}>
             {view === 0 && <MapView selected={selected} onSelect={selectPart} />}
