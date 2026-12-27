@@ -1,613 +1,387 @@
-import { useRef, useState, useCallback, type MouseEvent } from "react";
-import {
-  ArrowDown,
-  ArrowDownRight,
-  ArrowUpRight,
-  ChevronLeft,
-  ChevronRight,
-  Code2,
-  Command,
-  Database,
-  GitCompareArrows,
-  Menu,
-  Network,
-  ScanLine,
-  ShieldCheck,
-  Terminal,
-  X,
-} from "lucide-react";
-import { gsap } from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { useGSAP } from "@gsap/react";
-import { CursorIcon } from "~/components/agent-icons";
+import { useCallback, useState, type SyntheticEvent } from "react";
 import "~/dissect.css";
 
-gsap.registerPlugin(ScrollTrigger, useGSAP);
-
-const repositoryUrl = "https://github.com/SirNosh/Dissect";
-
-function publicAsset(file: string): string {
-  return `${import.meta.env.BASE_URL}${file}`;
+interface Part {
+  name: string;
+  text: string;
 }
 
-const screenshots = [
-  {
-    src: publicAsset("dissect-workspace.png"),
-    label: "Architecture",
-    alt: "Dissect workspace with an agent conversation and the BillSplitter architecture map",
-    width: 1915,
-    height: 1069,
-  },
-  {
-    src: publicAsset("dissect-code.png"),
-    label: "Code explanations",
-    alt: "Dissect explains bill sanitization beside annotated Python source code",
-    width: 709,
-    height: 1070,
-  },
-  {
-    src: publicAsset("dissect-changes.png"),
-    label: "Change analysis",
-    alt: "Dissect change analysis showing modified files, architecture impact, and key concepts",
-    width: 706,
-    height: 1064,
-  },
-];
-const featureScreenshots = [
-  {
-    src: publicAsset("dissect-architecture.png"),
-    alt: "Dissect architecture pane mapping the BillSplitter codebase and its key concepts",
-    width: 712,
-    height: 1069,
-  },
-  screenshots[1],
-  screenshots[2],
-];
-const features = [
-  {
-    title: "See the whole system.",
-    subtitle: "From repository to mental model.",
-    description:
-      "Turn a maze of files into an interactive architecture map. Follow the connections, open a folder, and see how the pieces fit.",
-    icon: Network,
-    detail: "Architecture → folder → file",
-  },
-  {
-    title: "Go beneath the surface.",
-    subtitle: "Every block has a purpose.",
-    description:
-      "Explore semantic annotations next to your source. Ask a focused question, or tell Dissect which concepts you already understand.",
-    icon: ScanLine,
-    detail: "Real source. Clear explanations.",
-  },
-  {
-    title: "Understand the delta.",
-    subtitle: "Keep up with what just changed.",
-    description:
-      "When your agent finishes, Dissect Diff explains the actual Git changes: what moved, what connects, and why it matters.",
-    icon: GitCompareArrows,
-    detail: "One explicit click. The exact diff.",
-  },
-];
-const questions = [
-  {
-    quote: "Where does a request go after it hits the API?",
-    answer:
-      "Trace the route through authentication and into the data layer. Open each connection to see the source behind it.",
-    label: "Find your bearings",
-  },
-  {
-    quote: "What did my agent actually change?",
-    answer:
-      "Compare repository snapshots and explore explanations attached to changed files and semantic blocks.",
-    label: "Follow the change",
-  },
-  {
-    quote: "I know the syntax. Why is it built this way?",
-    answer:
-      "Mark the concepts you know, then ask a folder-specific question grounded in the code in front of you.",
-    label: "Go a level deeper",
-  },
-];
-
-function Brand() {
-  return (
-    <a href="#" className="ds-brand" aria-label="Dissect home">
-      <img src={publicAsset("dissect.svg")} width="29" height="29" alt="" />
-      dissect<span className="ds-brand-dot">.</span>
-    </a>
-  );
+interface CodePart extends Part {
+  code: string;
+  file?: string;
 }
 
-function ProductScreenshots() {
-  const [selected, setSelected] = useState(0);
-  const screenshot = screenshots[selected];
-  const selectScreenshot = useCallback(function selectScreenshot(
-    event: MouseEvent<HTMLButtonElement>,
-  ) {
-    setSelected(Number(event.currentTarget.dataset.index));
-  }, []);
+interface DiffPart extends Part {
+  sign: "+" | "-";
+  start: number;
+  code: string;
+}
 
+interface DiffFile {
+  file: string;
+  added: number;
+  removed: number;
+  hunk: string;
+  context?: { before: number; after: number; code: string };
+  parts: DiffPart[];
+}
+
+/* The sample is BillSplitter, a small Flask app: its real map, load_bills, and an agent's refactor. */
+
+const mapParts: (Part & { at: { left: string; top: string } })[] = [
+  {
+    name: "Web client",
+    text: "The pages people open. It calls app.py, loads the static files, and makes PDFs on its own.",
+    at: { left: "50%", top: "7%" },
+  },
+  {
+    name: "app.py",
+    text: "The Flask backend. It creates, edits and totals bills, and splits the tax in proportion.",
+    at: { left: "30%", top: "36%" },
+  },
+  {
+    name: "PDF libraries",
+    text: "jsPDF and html2canvas. They turn the summary page into a PDF in the browser.",
+    at: { left: "82%", top: "36%" },
+  },
+  {
+    name: "bills.json",
+    text: "Every bill lives in this one file. There is no database.",
+    at: { left: "15%", top: "65%" },
+  },
+  {
+    name: "templates",
+    text: "Jinja2 pages that app.py fills in: the list, a new bill, the editor and the summary.",
+    at: { left: "45%", top: "65%" },
+  },
+  {
+    name: "static",
+    text: "The dark theme and a little JavaScript, shared by every page.",
+    at: { left: "72%", top: "65%" },
+  },
+  {
+    name: "Bootstrap",
+    text: "Layout and components, loaded once by the base template.",
+    at: { left: "45%", top: "93%" },
+  },
+];
+
+const mapEdges = [
+  { from: 0, to: 1, path: "M50 7C50 22 30 21 30 36" },
+  { from: 0, to: 2, path: "M50 7C50 22 82 21 82 36" },
+  { from: 0, to: 5, path: "M50 7C46 44 70 40 72 65" },
+  { from: 1, to: 3, path: "M30 36C30 51 15 50 15 65" },
+  { from: 1, to: 4, path: "M30 36C30 51 45 50 45 65" },
+  { from: 1, to: 5, path: "M30 36C30 54 72 47 72 65" },
+  { from: 4, to: 5, path: "M45 65C45 82 72 82 72 65" },
+  { from: 4, to: 6, path: "M45 65L45 93" },
+];
+
+const fileParts: CodePart[] = [
+  {
+    name: "First run.",
+    text: "With no file saved yet there are no bills, so it returns an empty list.",
+    file: "app.py",
+    code: `def load_bills():
+\tif not os.path.exists(DATA_FILE):
+\t\treturn []`,
+  },
+  {
+    name: "Read, or give up quietly.",
+    text: "If the file can’t be read it also returns an empty list. A damaged file looks the same as no bills.",
+    code: `\ttry:
+\t\twith open(DATA_FILE, 'r') as f:
+\t\t\tdata = json.load(f)
+\texcept (json.JSONDecodeError, OSError):
+\t\treturn []`,
+  },
+  {
+    name: "Check the shape.",
+    text: "The rest of the function loops over a list, so anything else is ignored.",
+    code: `\tif not isinstance(data, list):
+\t\treturn []`,
+  },
+  {
+    name: "Clean every bill.",
+    text: "Each one goes through sanitize_bill, so other code can trust its people, prices and tax.",
+    code: `\tbills = []
+\tfor b in data:
+\t\tclean = sanitize_bill(b)
+\t\tif clean is not None and 'id' in clean:
+\t\t\tbills.append(clean)
+\treturn bills`,
+  },
+];
+
+const changeFiles: DiffFile[] = [
+  {
+    file: "app.py",
+    added: 293,
+    removed: 352,
+    hunk: "@@ -273 +322 @@",
+    context: { before: 274, after: 323, code: "def view_summary(bill_id):" },
+    parts: [
+      {
+        name: "The old way in.",
+        text: "The summary page opened the file and rebuilt the bill by hand. Two other places had the same code.",
+        sign: "-",
+        start: 275,
+        code: `\t# Load bills directly from JSON file
+\ttry:
+\t\twith open(DATA_FILE, 'r') as f:
+\t\t\tbills_data = json.load(f)
+\t…`,
+      },
+      {
+        name: "The new way in.",
+        text: "It now goes through load_bills, so the bill arrives already cleaned.",
+        sign: "+",
+        start: 324,
+        code: `\tbills = load_bills()
+\tbill, _ = find_bill(bills, bill_id)
+\t…`,
+      },
+      {
+        name: "Settling up.",
+        text: "This part is new. It works out who pays whom, given who covered the bill.",
+        sign: "+",
+        start: 330,
+        code: `\tsettlements = calculate_settlements(…)`,
+      },
+    ],
+  },
+  {
+    file: "requirements.txt",
+    added: 0,
+    removed: 1,
+    hunk: "@@ -1,5 +1,4 @@",
+    parts: [
+      {
+        name: "One dependency fewer.",
+        text: "Nothing imported WeasyPrint. The PDFs were already made in the browser.",
+        sign: "-",
+        start: 3,
+        code: "WeasyPrint==60.1",
+      },
+    ],
+  },
+];
+const changeParts = changeFiles.flatMap(({ parts }) => parts);
+
+const views = [
+  { label: "See the codebase as a map", parts: mapParts },
+  { label: "Read a file block by block", parts: fileParts },
+  { label: "Follow what just changed", parts: changeParts },
+];
+
+/* Dark unless the visitor chose light. Runs before the page paints, so the choice never flashes. */
+const THEME_SCRIPT = {
+  __html: `try{if(localStorage["dissect-theme"]==="light")document.documentElement.dataset.theme="light"}catch{}`,
+};
+
+function toggleTheme() {
+  const root = document.documentElement;
+  root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light";
+  localStorage.setItem("dissect-theme", root.dataset.theme);
+}
+
+type Select = (event: SyntheticEvent<HTMLButtonElement>) => void;
+
+function MapView({ selected, onSelect }: { selected: number; onSelect: Select }) {
   return (
-    <div className="ds-demo-wrap" id="demo">
-      <div className="ds-demo-caption">
-        <span>
-          <span className="ds-live-dot" /> A LITTLE CLARITY, IN ACTION
-        </span>
-        <span>
-          The real Dissect workspace <ArrowDownRight size={14} />
-        </span>
-      </div>
-      <div className="ds-screenshot-tabs" role="group" aria-label="Product screenshots">
-        {screenshots.map((item, index) => (
-          <button
-            type="button"
-            key={item.src}
-            data-index={index}
-            onClick={selectScreenshot}
-            aria-pressed={selected === index}
-          >
-            {item.label}
-          </button>
+    <div className="ds-map">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        {mapEdges.map(({ from, to, path }) => (
+          <path
+            key={path}
+            d={path}
+            pathLength={1}
+            className={from === selected || to === selected ? "is-lit" : undefined}
+          />
         ))}
-      </div>
-      <a
-        className="ds-window ds-screenshot-frame"
-        href={screenshot.src}
-        target="_blank"
-        rel="noreferrer"
-        aria-label={`Open ${screenshot.label.toLowerCase()} screenshot at full size`}
-      >
-        <img
-          src={screenshot.src}
-          alt={screenshot.alt}
-          width={screenshot.width}
-          height={screenshot.height}
-          fetchPriority="high"
-        />
-      </a>
-      <div className="ds-demo-under">
-        <span>
-          <Command size={13} /> Your agent. Your workspace. A clearer picture.
-        </span>
-        <span>
-          Open screenshot at full size <ArrowUpRight size={13} />
-        </span>
-      </div>
+      </svg>
+      {mapParts.map(({ name, at }, index) => (
+        <button
+          type="button"
+          key={name}
+          className="ds-part"
+          style={at}
+          data-index={index}
+          aria-pressed={index === selected}
+          onPointerEnter={onSelect}
+          onFocus={onSelect}
+          onClick={onSelect}
+        >
+          {name}
+        </button>
+      ))}
     </div>
   );
 }
 
-function FeatureArt({ index }: { index: number }) {
-  const screenshot = featureScreenshots[index];
+function CodeView({
+  parts,
+  selected,
+  onSelect,
+}: {
+  parts: CodePart[];
+  selected: number;
+  onSelect: Select;
+}) {
   return (
-    <div className="ds-feature-art">
-      <img
-        src={screenshot.src}
-        alt={screenshot.alt}
-        width={screenshot.width}
-        height={screenshot.height}
-        loading="lazy"
-      />
+    <div className="ds-code">
+      {parts.map(({ name, file, code }, index) => (
+        <div key={name}>
+          {file && <p>{file}</p>}
+          <button
+            type="button"
+            className="ds-part"
+            data-index={index}
+            aria-pressed={index === selected}
+            onPointerEnter={onSelect}
+            onFocus={onSelect}
+            onClick={onSelect}
+          >
+            <code>{code}</code>
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function DiffLine({
+  sign = " ",
+  before,
+  after,
+  code,
+}: {
+  sign?: "+" | "-" | " ";
+  before?: number;
+  after?: number;
+  code: string;
+}) {
+  return (
+    <span className="ds-line" data-sign={sign}>
+      <span aria-hidden="true">{before}</span>
+      <span aria-hidden="true">{after}</span>
+      <b>{sign}</b>
+      <code>{code}</code>
+    </span>
+  );
+}
+
+/* A diff as GitHub draws it: old and new line numbers, then green for added and red for removed. */
+function DiffView({ selected, onSelect }: { selected: number; onSelect: Select }) {
+  return (
+    <div className="ds-diff">
+      <p>You get an explanation for every diff.</p>
+      {changeFiles.map(({ file, added, removed, hunk, context, parts }) => (
+        <div className="ds-file" key={file}>
+          <div className="ds-file-name">
+            {file} <span className="ds-added">+{added}</span>{" "}
+            <span className="ds-removed">−{removed}</span>
+          </div>
+          <div className="ds-hunk">{hunk}</div>
+          {context && <DiffLine {...context} />}
+          {parts.map((part) => (
+            <button
+              type="button"
+              key={part.name}
+              className="ds-part"
+              data-index={changeParts.indexOf(part)}
+              aria-pressed={changeParts.indexOf(part) === selected}
+              onPointerEnter={onSelect}
+              onFocus={onSelect}
+              onClick={onSelect}
+            >
+              {part.code.split("\n").map((code, offset) => {
+                const number = code.endsWith("\t…") ? undefined : part.start + offset;
+                return (
+                  <DiffLine
+                    key={code}
+                    sign={part.sign}
+                    before={part.sign === "-" ? number : undefined}
+                    after={part.sign === "+" ? number : undefined}
+                    code={code}
+                  />
+                );
+              })}
+            </button>
+          ))}
+        </div>
+      ))}
     </div>
   );
 }
 
 export function DissectLanding() {
-  const root = useRef<HTMLElement>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [activeFeature, setActiveFeature] = useState(0);
-  const [question, setQuestion] = useState(0);
+  const [view, setView] = useState(0);
+  const [selected, setSelected] = useState(1);
+  const part = views[view].parts[selected];
 
-  const closeMenu = useCallback(function closeMenu() {
-    setMenuOpen(false);
+  const selectView = useCallback((event: SyntheticEvent<HTMLButtonElement>) => {
+    setView(Number(event.currentTarget.dataset.index));
+    setSelected(1);
   }, []);
-  const toggleMenu = useCallback(
-    function toggleMenu() {
-      setMenuOpen(!menuOpen);
-    },
-    [menuOpen],
-  );
-  const selectFeature = useCallback(function selectFeature(event: MouseEvent<HTMLButtonElement>) {
-    setActiveFeature(Number(event.currentTarget.dataset.index));
+  const selectPart = useCallback((event: SyntheticEvent<HTMLButtonElement>) => {
+    setSelected(Number(event.currentTarget.dataset.index));
   }, []);
-  const previousQuestion = useCallback(
-    function previousQuestion() {
-      setQuestion((question + questions.length - 1) % questions.length);
-    },
-    [question],
-  );
-  const nextQuestion = useCallback(
-    function nextQuestion() {
-      setQuestion((question + 1) % questions.length);
-    },
-    [question],
-  );
-
-  useGSAP(
-    () => {
-      root.current?.setAttribute("data-ready", "true");
-      const media = gsap.matchMedia();
-      media.add("(prefers-reduced-motion: no-preference) and (min-width: 800px)", () => {
-        gsap.from(".ds-hero-copy > *", {
-          y: 22,
-          opacity: 0,
-          duration: 0.85,
-          stagger: 0.12,
-          ease: "power3.out",
-        });
-        gsap.fromTo(
-          ".ds-window",
-          { scale: 0.8 },
-          {
-            scale: 1,
-            ease: "none",
-            scrollTrigger: { trigger: ".ds-demo-wrap", start: "top 90%", end: "top 25%", scrub: 1 },
-          },
-        );
-        gsap.to(".ds-window", {
-          opacity: 0.2,
-          ease: "none",
-          scrollTrigger: {
-            trigger: ".ds-demo-wrap",
-            start: "bottom 25%",
-            end: "bottom top",
-            scrub: true,
-          },
-        });
-        gsap.utils.toArray<HTMLElement>(".ds-principle").forEach((panel, index) => {
-          if (index === 2) return;
-          ScrollTrigger.create({
-            trigger: panel,
-            start: "top 112px",
-            endTrigger: ".ds-principles",
-            end: "bottom 390px",
-            pin: true,
-            pinSpacing: false,
-          });
-          gsap.to(panel, {
-            scale: 0.96,
-            scrollTrigger: { trigger: panel, start: "top 112px", end: "+=350", scrub: true },
-          });
-        });
-      });
-      return () => media.revert();
-    },
-    { scope: root },
-  );
 
   return (
-    <main ref={root} className="dissect-site overflow-x-hidden w-full max-w-full">
-      <nav className="ds-nav ds-container" aria-label="Main navigation">
-        <Brand />
-        <div className={`ds-nav-links ${menuOpen ? "is-open" : ""}`}>
-          <a href="#product" onClick={closeMenu}>
-            The product
-          </a>
-          <a href="#how-it-works" onClick={closeMenu}>
-            How it works
-          </a>
-          <a href="#learning" onClick={closeMenu}>
-            Learning journey
-          </a>
-        </div>
-        <a className="ds-nav-cta" href={repositoryUrl} target="_blank" rel="noreferrer">
-          See the product <ArrowUpRight size={15} />
-        </a>
-        <button
-          type="button"
-          className="ds-menu"
-          aria-label={menuOpen ? "Close navigation" : "Open navigation"}
-          aria-expanded={menuOpen}
-          onClick={toggleMenu}
-        >
-          {menuOpen ? <X /> : <Menu />}
+    <div className="dissect-site">
+      <script dangerouslySetInnerHTML={THEME_SCRIPT} />
+      <header>
+        <img src={`${import.meta.env.BASE_URL}dissect.svg`} width="24" height="24" alt="" />
+        Dissect
+        <button type="button" onClick={toggleTheme}>
+          <span className="ds-to-light">Light mode</span>
+          <span className="ds-to-dark">Dark mode</span>
         </button>
-      </nav>
-      <section className="ds-hero ds-container">
-        <div className="ds-hero-copy">
-          <div className="ds-eyebrow">
-            <span className="ds-short-line" /> KEEP THE AGENT. OWN THE UNDERSTANDING.
-          </div>
-          <h1>
-            Your agent writes code.
-            <br />
-            <span>Make it make sense.</span>
-          </h1>
+      </header>
+      <main>
+        <div className="ds-intro">
+          <h1>Understand the code your agent writes.</h1>
           <p>
-            Move fast without losing the plot. Dissect turns the code your
-            <br className="ds-desktop-break" /> agent leaves behind into a system you actually
-            understand.
+            Dissect explains your codebase, and each change made to it, when you ask. It remembers
+            what you already know.
           </p>
-          <div className="ds-hero-actions">
-            <a
-              href={repositoryUrl}
-              className="ds-button ds-button-primary"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Explore Dissect <ArrowUpRight size={17} />
-            </a>
-            <a href="#how-it-works" className="ds-button ds-button-outline">
-              See how it works <ArrowDown size={15} />
-            </a>
-          </div>
+          <a href="https://github.com/SirNosh/Dissect">Get it on GitHub</a>
         </div>
-        <ProductScreenshots />
-      </section>
-      <section className="ds-agents ds-container" aria-label="Supported coding agents">
-        <p>A NEW PERSPECTIVE. SAME CODING AGENT.</p>
-        <div>
-          <span>
-            <ScanLine /> <b>Claude Code</b>
-          </span>
-          <span>
-            <Command /> <b>Codex</b>
-          </span>
-          <span>
-            <CursorIcon /> <b>Cursor</b>
-          </span>
-          <span>
-            <Code2 /> <b>OpenCode</b>
-          </span>
-          <span>
-            <Terminal /> <b>GitHub Copilot</b>
-          </span>
-          <span className="ds-agent-pi">
-            π <b>Pi</b>
-          </span>
-          <span className="ds-and-more">Your workflow, intact.</span>
-        </div>
-      </section>
-      <section id="product" className="ds-product ds-container ds-section">
-        <div className="ds-section-heading">
-          <div>
-            <p className="ds-kicker">FROM “IT WORKS” TO “I GET IT”</p>
-            <h2>
-              Less black box.
-              <br />
-              More <span className="ds-serif">big picture.</span>
-            </h2>
-          </div>
-          <p>
-            Writing code got faster.
-            <br />
-            Understanding it should keep up.
-            <br />
-            Meet the missing layer in your workflow.
-          </p>
-        </div>
-        <div className="ds-features">
-          {features.map((feature, index) => (
+        <div className="ds-views" role="group" aria-label="What Dissect shows you">
+          {views.map(({ label }, index) => (
             <button
               type="button"
-              key={feature.title}
-              className={`ds-feature ${activeFeature === index ? "is-active" : ""}`}
+              key={label}
               data-index={index}
-              onClick={selectFeature}
-              aria-expanded={activeFeature === index}
+              aria-pressed={index === view}
+              onClick={selectView}
             >
-              <div className="ds-feature-top">
-                <feature.icon size={25} strokeWidth={1.4} />
-                <ArrowUpRight size={19} />
-              </div>
-              <FeatureArt index={index} />
-              <div className="ds-feature-copy">
-                <h3>{feature.title}</h3>
-                <p>{activeFeature === index ? feature.description : feature.subtitle}</p>
-                <span>{feature.detail}</span>
-              </div>
+              {label}
             </button>
           ))}
         </div>
-      </section>
-      <section className="ds-how ds-section" id="how-it-works">
-        <div className="ds-container">
-          <div className="ds-section-heading">
-            <div>
-              <p className="ds-kicker">STAY IN YOUR FLOW</p>
-              <h2>
-                One workspace.
-                <br />A little more <span className="ds-serif">perspective.</span>
-              </h2>
-            </div>
-            <ArrowDownRight className="ds-large-arrow" size={70} strokeWidth={1} />
-          </div>
-          <div className="ds-principles">
-            <article className="ds-principle">
-              <div className="ds-step-icon">
-                <Terminal size={25} />
-              </div>
-              <div>
-                <h3>Build with your agent.</h3>
-                <p>
-                  Claude Code, Codex, Cursor, OpenCode, Copilot, Pi. Keep your conversation,
-                  terminals, and worktrees. Work the way you already do.
-                </p>
-              </div>
-              <span className="ds-step-note">
-                Familiar tools.
-                <br />
-                Same momentum.
-              </span>
-            </article>
-            <article className="ds-principle">
-              <div className="ds-step-icon">
-                <ScanLine size={25} />
-              </div>
-              <div>
-                <h3>Dissect when you’re ready.</h3>
-                <p>
-                  One click reads the actual repository. Explore an architecture map, drill into
-                  folders, and find explanations next to the source.
-                </p>
-              </div>
-              <span className="ds-step-note">
-                You choose
-                <br />
-                when to look closer.
-              </span>
-            </article>
-            <article className="ds-principle">
-              <div className="ds-step-icon">
-                <GitCompareArrows size={25} />
-              </div>
-              <div>
-                <h3>Make sense of what’s next.</h3>
-                <p>
-                  Your agent makes a change. Dissect Diff explains the exact delta from your last
-                  analysis. Keep your mental model up to date.
-                </p>
-              </div>
-              <span className="ds-step-note">
-                Understand the change.
-                <br />
-                Keep moving.
-              </span>
-            </article>
-          </div>
-        </div>
-      </section>
-      <section id="learning" className="ds-learning ds-section" aria-labelledby="learning-title">
-        <div className="ds-container">
-          <div className="ds-learning-heading">
-            <p className="ds-kicker">YOUR LEARNING, REMEMBERED</p>
-            <h2 id="learning-title">
-              Dissect evolves
-              <br />
-              <span className="ds-serif">with you.</span>
-            </h2>
-            <p>
-              Tell Dissect what you know and where you need more depth. Every future explanation
-              starts closer to your level.
-            </p>
-          </div>
-          <div className="ds-learning-grid">
-            <div className="ds-learning-path" aria-label="How Dissect adapts to your learning">
-              <div>
-                <span>01</span>
-                <strong>Explore a concept</strong>
-                <small>In a file, folder, or change</small>
-              </div>
-              <div>
-                <span>02</span>
-                <strong>Set the depth</strong>
-                <small>“I know this” or “Explain more”</small>
-              </div>
-              <div>
-                <span>03</span>
-                <strong>Move forward</strong>
-                <small>Less repetition, more useful context</small>
-              </div>
-            </div>
-            <div className="ds-learning-copy">
-              <div className="ds-spacetime-label">
-                <Database size={18} strokeWidth={1.6} /> Powered by SpacetimeDB
-              </div>
-              <h3>Your learning journey becomes context.</h3>
-              <p>
-                We use SpacetimeDB to remember the concepts you explicitly mark and the parts of a
-                project you understand. Dissect uses that context to shape future code, folder, and
-                diff explanations around what is new to you.
-              </p>
-              <p className="ds-learning-note">
-                No passive behavior tracking. No invented mastery score. You decide what Dissect
-                remembers.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-      <section id="philosophy" className="ds-philosophy ds-container ds-section">
-        <p className="ds-kicker">BUILT FOR THE PERSON BEHIND THE PROMPT</p>
-        <h2>
-          Fast is good.
-          <br />
-          Fast, with understanding,
-          <br />
-          is <span className="ds-serif">better.</span>
-        </h2>
-        <div className="ds-philosophy-bottom">
-          <p>
-            You should be able to explain the software you ship.
-            <br />
-            Dissect helps you build that understanding, one
-            <br className="ds-desktop-break" /> connection, one concept, one change at a time.
+        <section className="ds-figure" aria-labelledby="demo">
+          <p className="ds-demo" id="demo">
+            Demo on a small Flask app
           </p>
-          <div className="ds-trust">
-            <ShieldCheck size={25} strokeWidth={1.3} />
-            <div>
-              <strong>Your code is the source of truth.</strong>
-              <span>
-                Analysis runs when you ask. Selected source goes to your configured model. Agent
-                transcripts stay out. Images are provided by the Grok API, while code dissections
-                are provided by the Gemini API.
-              </span>
-            </div>
+          <div className="ds-stage" key={view}>
+            {view === 0 && <MapView selected={selected} onSelect={selectPart} />}
+            {view === 1 && <CodeView parts={fileParts} selected={selected} onSelect={selectPart} />}
+            {view === 2 && <DiffView selected={selected} onSelect={selectPart} />}
           </div>
-        </div>
-      </section>
-      <section className="ds-questions ds-container" aria-label="Questions you can explore">
-        <div className="ds-question-label">
-          <span className="ds-live-dot" /> {questions[question].label}
-          <span>THE QUESTIONS WORTH ASKING</span>
-        </div>
-        <div className="ds-question-content" aria-live="polite">
-          <blockquote>“{questions[question].quote}”</blockquote>
-          <p>{questions[question].answer}</p>
-        </div>
-        <div className="ds-question-controls">
-          <span>
-            {String(question + 1).padStart(2, "0")}{" "}
-            <i>/ {String(questions.length).padStart(2, "0")}</i>
-          </span>
-          <div>
-            <button type="button" aria-label="Previous question" onClick={previousQuestion}>
-              <ChevronLeft size={20} />
-            </button>
-            <button type="button" aria-label="Next question" onClick={nextQuestion}>
-              <ChevronRight size={20} />
-            </button>
-          </div>
-        </div>
-      </section>
-      <section className="ds-final ds-container">
-        <div className="ds-final-mark">
-          <img src={publicAsset("dissect.svg")} width="48" height="48" alt="" />
-        </div>
-        <p className="ds-kicker">THE CODE IS YOURS. THE UNDERSTANDING SHOULD BE, TOO.</p>
-        <h2>
-          Don’t just ship it.
-          <br />
-          <span className="ds-serif">Get it.</span>
-        </h2>
-        <a href="#demo" className="ds-button ds-button-primary">
-          Take a closer look <ArrowUpRight size={17} />
-        </a>
-        <p className="ds-final-note">Explore real screenshots from the Dissect workspace.</p>
-      </section>
-      <footer className="ds-footer ds-container">
-        <div>
-          <Brand />
-          <p>The comprehension layer for your coding agent.</p>
-        </div>
-        <div className="ds-footer-links">
-          <a href="#product">
-            Product <ArrowUpRight size={12} />
-          </a>
-          <a href="#how-it-works">
-            How it works <ArrowUpRight size={12} />
-          </a>
-          <a href="https://github.com/getpaseo/paseo" target="_blank" rel="noreferrer">
-            Built on Paseo <ArrowUpRight size={12} />
-          </a>
-        </div>
-        <div className="ds-footer-bottom">
-          <span>© {new Date().getFullYear()} Dissect</span>
-          <span>Built on the open-source Paseo project · Apache 2.0</span>
-          <span>Stay curious.</span>
-        </div>
+          <p className="ds-note" aria-live="polite">
+            <strong>{part.name}</strong> {part.text}
+          </p>
+        </section>
+      </main>
+      <footer>
+        <p>Works with Claude Code, Codex, Cursor, Copilot, OpenCode and Pi.</p>
+        <p>BYOK for the comprehension layer.</p>
+        <p>
+          Built on <a href="https://github.com/getpaseo/paseo">Paseo</a>. Apache 2.0.
+        </p>
       </footer>
-    </main>
+    </div>
   );
 }

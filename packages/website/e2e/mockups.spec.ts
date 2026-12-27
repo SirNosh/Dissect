@@ -60,64 +60,42 @@ test("desktop mockup corners shrink in proportion on a phone", async ({ page }) 
   await expect.poll(() => cornerProportion(mockup)).toBeCloseTo(desktopCorner, 3);
 });
 
-test("Dissect shows the supplied product screenshots", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 1000 });
+test("Dissect explains the part you point at", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  await expect(page.locator(".dissect-site")).toHaveAttribute("data-ready", "true");
-  const image = page.locator(".ds-screenshot-frame img");
-  await expect(image).toHaveAttribute("src", "/dissect-workspace.png");
-  await expect(image).toHaveJSProperty("naturalWidth", 1915);
-  await page.getByRole("button", { name: "Code explanations", exact: true }).click();
-  await expect(image).toHaveAttribute("src", "/dissect-code.png");
-  await expect(image).toHaveJSProperty("naturalWidth", 709);
-  await page.getByRole("button", { name: "Change analysis", exact: true }).click();
-  await expect(image).toHaveAttribute("src", "/dissect-changes.png");
-  await expect(image).toHaveJSProperty("naturalWidth", 706);
-  await expect(
-    page.getByRole("link", { name: "Open change analysis screenshot at full size" }),
-  ).toHaveAttribute("href", "/dissect-changes.png");
-  await page.getByRole("button", { name: "Architecture", exact: true }).click();
-  await expect(image).toHaveAttribute("src", "/dissect-workspace.png");
-  const featureArt = page.locator(".ds-feature-art").first();
-  await expect(featureArt).toBeVisible();
-  const architectureImage = featureArt.getByRole("img");
-  await expect(architectureImage).toHaveAttribute("src", "/dissect-architecture.png");
-  await expect(architectureImage).toHaveJSProperty("naturalWidth", 712);
-  const featureBounds = await featureArt.boundingBox();
-  expect(featureBounds?.height).toBeGreaterThanOrEqual(500);
-  await expect(page.getByRole("heading", { name: "Dissect evolves with you." })).toBeVisible();
-  await expect(page.getByText("Powered by SpacetimeDB", { exact: true })).toBeVisible();
-  await expect(page.locator(".ds-inline-image")).toHaveCount(0);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveAttribute("style", /opacity: 1/);
-  await page.screenshot({ path: "../../.tmp/dissect-real-screenshots.png", fullPage: true });
+  const note = page.locator(".ds-note");
+  await expect(note).toContainText("The Flask backend.");
+  await expect(async () => {
+    await page.mouse.move(0, 0);
+    await page.getByRole("button", { name: "templates", exact: true }).hover();
+    await expect(note).toContainText("Jinja2 pages", { timeout: 500 });
+  }).toPass();
+  await page.getByRole("button", { name: "Read a file block by block" }).click();
+  await page.getByRole("button", { name: /isinstance/ }).focus();
+  await expect(note).toContainText("Check the shape.");
 });
 
-test("Dissect navigation and product controls work on a phone", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.emulateMedia({ reducedMotion: "reduce" });
+test("Dissect opens dark and remembers light", async ({ page }) => {
   await page.goto("/");
-  await expect(page.locator(".dissect-site")).toHaveAttribute("data-ready", "true");
-  await page.getByRole("button", { name: "Open navigation" }).click();
-  await page.getByRole("link", { name: "The product", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Open navigation" })).toHaveAttribute(
-    "aria-expanded",
-    "false",
-  );
-  await page.getByRole("button", { name: /Go beneath the surface/ }).click();
-  await expect(page.getByRole("button", { name: /Go beneath the surface/ })).toHaveAttribute(
-    "aria-expanded",
-    "true",
-  );
-  await page.getByRole("button", { name: "Next question" }).click();
-  await expect(page.locator("blockquote")).toContainText("What did my agent actually change?");
-  await page.getByRole("button", { name: "Previous question" }).click();
-  await expect(page.locator("blockquote")).toContainText("Where does a request go");
-  await page.getByRole("link", { name: "Take a closer look" }).click();
-  await page.getByRole("button", { name: "Code explanations", exact: true }).click();
-  await expect(page.locator(".ds-screenshot-frame img")).toHaveJSProperty("naturalWidth", 709);
+  const body = page.locator("body");
+  await expect(body).toHaveCSS("background-color", "rgb(23, 23, 22)");
+  await expect(async () => {
+    await page.getByRole("button", { name: "Light mode" }).click({ timeout: 500 });
+    await expect(body).toHaveCSS("background-color", "rgb(250, 250, 249)", { timeout: 500 });
+  }).toPass();
+  await page.reload();
+  await expect(body).toHaveCSS("background-color", "rgb(250, 250, 249)");
+});
+
+test("Dissect fits a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(async () => {
+    await page.getByRole("button", { name: "Follow what just changed" }).click();
+    await expect(page.locator(".ds-note")).toContainText("The new way in.", { timeout: 500 });
+  }).toPass();
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth,
   );
   expect(overflow).toBe(false);
-  await page.screenshot({ path: "../../.tmp/dissect-mobile.png", fullPage: true });
 });
